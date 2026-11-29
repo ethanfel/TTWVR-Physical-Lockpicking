@@ -147,7 +147,9 @@ def main():
         (a.output/'native-texture-aliases.json').write_text(json.dumps(aliases,indent=2)+'\n')
         material_paths = {name: f'textures\\TTWVRPhysicalLockpicking\\{value}.dds' for name,value in aliases.items()}
     if a.rebind_textures:
-        paths=[meshes/f'workspace-{k}.nif' for k in a.kind] if a.kind else sorted(meshes.glob('workspace-*.nif'))
+        paths = [p for pattern in ('workspace-*.nif','key-workspace-*.nif')
+                 for p in sorted(meshes.glob(pattern))
+                 if not a.kind or int(p.stem.rsplit('-',1)[1]) in a.kind]
         for path in paths:print('shared texture paths',path.name,rebind_template(path,aliases),flush=True)
         provenance={str(p.relative_to(a.output)):hashlib.sha256(p.read_bytes()).hexdigest() for folder in (meshes,textures) for p in folder.iterdir() if p.suffix in ('.nif','.dds')}
         (a.output/'native-scene-files.json').write_text(json.dumps(provenance,indent=2)+'\n')
@@ -219,6 +221,14 @@ def main():
         temporary=path.with_suffix('.nif.tmp')
         with temporary.open('wb') as f:d.write(f)
         os.replace(temporary,path)
+        # Key close-ups use the avatar's own hands and a separately held key.
+        # Omit the pin pile, loose tools and hand buffers from the loaded NIF.
+        root.set_children([shape for shape in root.children
+                           if (batch := int(shape.name.split(b'_')[1])) < 10 or batch >= 1000])
+        key_path = meshes/f'key-workspace-{kind}.nif'
+        with key_path.with_suffix('.nif.tmp').open('wb') as f:
+            d.write(f)
+        os.replace(key_path.with_suffix('.nif.tmp'), key_path)
         (meshes/f'workspace-{kind}.json').write_text(json.dumps(materials,indent=2)+'\n')
         print('native template',kind,'vertices',sum(n for _,_,n in materials.values()),flush=True)
     provenance={str(p.relative_to(a.output)):hashlib.sha256(p.read_bytes()).hexdigest() for folder in (meshes,textures) for p in folder.iterdir() if p.suffix in ('.nif','.dds')}

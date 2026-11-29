@@ -663,6 +663,12 @@ int HoverLockLevel(unsigned id) {
   return call(action,ref,3) - 1;
 }
 bool HasPhysicalKeyTarget() { return key.mesh != 0; }
+const char *PhysicalKeyPhase() {
+  if (!key.mesh) return nullptr;
+  if (!key.closeup) return "live";
+  if (key.gesture.seated) return "seated";
+  return key.gesture.owner >= 0 ? "held" : "waiting";
+}
 int PhysicalKeyHand() { return key.gesture.owner; }
 bool PullPhysicalKey(int hand, bool grip) {
   if (!key.mesh || !current(key.target) || !locked(key.target.ref) ||
@@ -715,6 +721,7 @@ void TickPhysicalKey(GameState &g) {
     }
     key.backdrop.target = key.target.ref;
     UpdateTarget(key.backdrop);
+    const auto started = std::chrono::steady_clock::now();
     key.backdrop.closeupHiddenParts = CloseupHiddenParts(key.backdrop);
     key.backdrop.doorTurn = CloseupDoorTurn(key.backdrop);
     if (!KeyCloseupPlacement(settings,key.closePlacement) ||
@@ -727,7 +734,8 @@ void TickPhysicalKey(GameState &g) {
     key.gesture = {};
     key.pullHand = -1;
     key.drawnAngle = 0;
-    Log("physical_key_closeup ref=%08x",key.target.id);
+    const double openMs = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
+    Log("physical_key_closeup ref=%08x kind=%u open_ms=%.2f", key.target.id, key.target.kind, openMs);
   }
   if (key.closeup) placement = key.closePlacement;
   Transform hands[2]; unsigned tracked=0,grips=0,triggers=0;
@@ -833,9 +841,11 @@ void TickPhysicalKey(GameState &g) {
   if (key.gesture.complete) {
     const auto t=key.target;
     const auto form=key.form;
+    const auto started = std::chrono::steady_clock::now();
     resetPhysicalKey(); // Remove our pre-activation marker before invoking Fallout.
     const bool called=useMatchingKey(t.ref,form);
-    Log("physical_key_turned ref=%08x activated=%d",t.id,called);
+    const double finishMs = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
+    Log("physical_key_turned ref=%08x activated=%d finish_ms=%.2f",t.id,called,finishMs);
     nextKeyScan=now+500;
     g.keyAvailable=false;
     g.keyGripMask=0;

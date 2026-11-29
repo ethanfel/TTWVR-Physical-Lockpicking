@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <chrono>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -326,6 +327,36 @@ bool NativeForceLock(const GameState &state) {
   reinterpret_cast<Click>(table[3])(state.menu,9,tile);
   return true;
 }
+// Measure game-update intervals separately from time spent in the addon.
+using KeyClock = std::chrono::steady_clock;
+static void logKeyWindow(const char *phase, KeyClock::time_point start,
+                         KeyClock::time_point keyStart, KeyClock::time_point end) {
+  using Ms = std::chrono::duration<double, std::milli>;
+  static const char *lastPhase = nullptr;
+  static KeyClock::time_point previous;
+  static unsigned samples = 0;
+  static double elapsed = 0, peak = 0, key = 0, peakKey = 0;
+  if (lastPhase) {
+    const double gap = Ms(start - previous).count();
+    elapsed += gap;
+    peak = std::max(peak, gap);
+    ++samples;
+    if (phase != lastPhase || elapsed >= 2000) {
+      if (strcmp(lastPhase, "live") != 0 || peakKey >= 12)
+        Log("physical_key_perf phase=%s samples=%u game_interval_ms=%.2f max_interval_ms=%.2f key_update_ms=%.2f max_key_ms=%.2f",
+            lastPhase, samples, elapsed / samples, peak, key / samples, peakKey);
+      samples = 0;
+      elapsed = peak = key = peakKey = 0;
+    }
+  }
+  if (phase) {
+    const double cost = Ms(end - keyStart).count();
+    peakKey = std::max(peakKey, cost);
+    key += cost;
+  }
+  lastPhase = phase;
+  previous = start;
+}
 void __cdecl OnMessage(Message *m) {
   if (m && (m->type == 2 || m->type == 6 || m->type == 8 || m->type == 14)) ResetKit();
   if (m && m->type == 18) {
@@ -334,6 +365,7 @@ void __cdecl OnMessage(Message *m) {
   }
   if (!m || m->type != 20)
     return;
+  const auto updateStart = KeyClock::now();
   // New Vegas 1.4.0.525 lock menu singleton.
   auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
   auto address = reinterpret_cast<uintptr_t *>(base + 0xdda204);
@@ -405,7 +437,9 @@ void __cdecl OnMessage(Message *m) {
   TickKit(next);
   TickForceHover();
   TickVisibleLocks(next.target);
+  const auto keyStart = KeyClock::now();
   TickPhysicalKey(next);
+  logKeyWindow(PhysicalKeyPhase(), updateStart, keyStart, KeyClock::now());
   NativeSceneTick(next);
   std::lock_guard guard(sharedMutex);
   if (next.menu != game.menu || (next.stage != game.stage && next.stage >= 4))
@@ -438,7 +472,7 @@ extern "C" __declspec(dllexport) bool NVSEPlugin_Query(const locks::Nvse *n,
     return false;
   p->infoVersion = 1;
   p->name = "TTWVR Physical Lockpicking";
-  p->version = 1010806;  // TTWVR 1.1.8, addon release 6.
+  p->version = 1010807;  // TTWVR 1.1.8, addon release 7.
   return n && !n->isEditor && n->version >= 6 && n->runtime == 0x040020d0;
 }
 extern "C" __declspec(dllexport) bool NVSEPlugin_Load(const locks::Nvse *n) {
@@ -451,7 +485,7 @@ extern "C" __declspec(dllexport) bool NVSEPlugin_Load(const locks::Nvse *n) {
     Log("plugin_bypass disabled=1");
     return true;
   }
-  Log("plugin_loaded runtime=%08x probe_only=0 version=1010806 release=\"1.1.8-r6\"", n->runtime);
+  Log("plugin_loaded runtime=%08x probe_only=0 version=1010807 release=\"1.1.8-r7\"", n->runtime);
   const DWORD iniStatus = EnsureDefaultSettings(folder);
   if (iniStatus == ERROR_SUCCESS)
     Log("settings_created file=TTWVRPhysicalLockpicking.ini");

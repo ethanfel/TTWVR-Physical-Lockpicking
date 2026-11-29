@@ -26,7 +26,9 @@ struct Scripts {
   void *(__cdecl *compile)(const char *);
 };
 Scripts *scripts = nullptr;
-void *attach[targetKinds + 1]{}, *detach[targetKinds + 1]{};
+struct WorkspaceScripts { void *attach = nullptr, *detach = nullptr; };
+WorkspaceScripts toolScripts[targetKinds + 1], keyScripts[targetKinds + 1];
+void *activeDetach = nullptr;
 DWORD gameThread = 0;
 std::mutex mutex;
 std::atomic<uintptr_t> presented{0};
@@ -212,9 +214,9 @@ void releaseScene() {
   }
 
   if (owner && read<unsigned>(owner + 0xc) == ownerId && scripts &&
-      detach[kind]) {
+      activeDetach) {
     Element e;
-    scripts->call(detach[kind], nullptr, nullptr, &e, 1, (void *)owner);
+    scripts->call(activeDetach, nullptr, nullptr, &e, 1, (void *)owner);
   }
   // JIP attaches directly to runtime-created references without storing a map
   // entry, so its detach command cannot remove that case. We still own root;
@@ -234,43 +236,48 @@ void releaseScene() {
         unsigned(menu), ownerId, kind, (unsigned long long)(GetTickCount64() - start));
   }
   root = owner = menu = 0;
+  activeDetach = nullptr;
+  keyBackdrop = false;
   ownerId = 0;
   batches.clear();
   previousFill = -1.f;
   nextLightSample = 0;
   applied = 0;
 }
-bool prepare(const GameState &g, unsigned k) {
+bool prepare(const GameState &g, unsigned k, bool forKey = false) {
   if (!scripts || !scripts->compile || !scripts->call || !g.target || k > targetKinds)
     return false;
   Log("native_prepare begin kind=%u", k);
-  if (!attach[k]) {
+  auto &code = forKey ? keyScripts[k] : toolScripts[k];
+  const char *prefix = forKey ? "key-workspace" : "workspace";
+  if (!code.attach || !code.detach) {
     char source[512];
     snprintf(source, sizeof(source),
              "ref rModelRef\nfloat result\nbegin Function {rModelRef}\nlet "
              "result := AttachModel rModelRef 3 "
-             "\"TTWVRPhysicalLockpicking\\workspace-%u.nif\"\nSetFunctionValue "
+             "\"TTWVRPhysicalLockpicking\\%s-%u.nif\"\nSetFunctionValue "
              "result\nend\n",
-             k);
+             prefix, k);
     Log("native_prepare compile_attach");
-    attach[k] = scripts->compile(source);
+    code.attach = scripts->compile(source);
     Log("native_prepare compile_attach_done result=%08x",
-        unsigned(uintptr_t(attach[k])));
+        unsigned(uintptr_t(code.attach)));
     snprintf(source, sizeof(source),
              "ref rModelRef\nbegin Function {rModelRef}\nAttachModel rModelRef "
-             "2 \"TTWVRPhysicalLockpicking\\workspace-%u.nif\"\nend\n",
-             k);
-    detach[k] = scripts->compile(source);
+             "2 \"TTWVRPhysicalLockpicking\\%s-%u.nif\"\nend\n",
+             prefix, k);
+    code.detach = scripts->compile(source);
   }
-  if (!attach[k] || !detach[k])
+  if (!code.attach || !code.detach)
     return false;
+  activeDetach = code.detach;
   owner = g.target;
   ownerId = g.targetRefId;
   menu = g.menu;
   kind = k;
   Element e;
   Log("native_prepare call_attach");
-  if (!scripts->call(attach[k], nullptr, nullptr, &e, 1, (void *)owner) ||
+  if (!scripts->call(code.attach, nullptr, nullptr, &e, 1, (void *)owner) ||
       e.type != 1 || e.data.number != 1)
     return false;
   Log("native_prepare call_attach_done");
@@ -697,10 +704,37 @@ bool KeyCloseupPlacement(const Ergonomics &cfg, Transform &placement) {
 bool PaintKeyCloseup(const GameState &target, const Ergonomics &cfg, const Transform &placement, float angle) {
   // This workspace is game-thread owned. A keyed activation never creates a
   // LockPickMenu, so it must not impersonate a menu or publish physical axes.
+  if (keyBackdrop && cfg.useGameProps) {
+    std::lock_guard guard(mutex);
+    if (!root || owner != target.target || ownerId != target.targetRefId) return false;
+    const auto parent = read<Ptr>(root + 0x18);
+    if (!object(parent)) return false;
+    const auto parentWorld = read<Transform>(parent + 0x68);
+    if (!std::isfinite(parentWorld.scale) || parentWorld.scale < .0001f) return false;
+    const auto local = relativeTransform(placement, parentWorld);
+    if (!finite(local.position) || length(local.position) > 1e7f) return false;
+    auto &previous = at<Transform>(root + 0x34);
+    const bool moved = memcmp(&local, &previous, sizeof(local)) != 0;
+    // The keyed workspace is stationary. Only these two rigid meshes follow
+    // the cylinder, with the same local transform used by BuildScene.
+    const Pose pose = turnWithCylinder({}, angle);
+    for (const auto id : {cylinderBatch, skirtBatch}) {
+      const auto part = batches.find(id);
+      if (part == batches.end()) return false;
+      at<Transform>(part->second.node + 0x34) = {matrix(pose.q), pose.p, 1};
+      if (!moved) UpdateSceneNode(part->second.node);
+    }
+    if (moved) {
+      previous = local;
+      UpdateSceneNode(root);
+    }
+    updateCloseupLight(cfg.minimumPuzzleLight);
+    return true;
+  }
   static std::unique_ptr<Renderer> renderer;
   if (!renderer) {
     auto next = std::make_unique<Renderer>();
-    if (!next->InitNative()) return false;
+    if (!next->InitNative(false)) return false;
     renderer = std::move(next);
   }
   Scene scene;
@@ -720,7 +754,7 @@ bool PaintKeyCloseup(const GameState &target, const Ergonomics &cfg, const Trans
   std::lock_guard guard(mutex);
   if (!keyBackdrop) {
     if (root) return false;
-    if (!prepare(target,scene.targetKind)) {
+    if (!prepare(target,scene.targetKind,true)) {
       releaseScene();
       return false;
     }

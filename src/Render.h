@@ -43,6 +43,8 @@ struct CachedNativePart {
   float surface = 0, opening = 0, twist = 0;
   LocalVertices vertices;
 };
+// Native workspace mesh IDs emitted by prepare_native_scene.py.
+inline constexpr unsigned cylinderBatch = 2, skirtBatch = 3;
 struct SceneDraw {
   unsigned id = 0;
   size_t begin = 0, count = 0;
@@ -109,7 +111,7 @@ public:
   }
   ~Renderer();
   bool Init(ID3D11Device *d);
-  bool InitNative();
+  bool InitNative(bool includeHands = true);
   SceneGeometry BuildScene(const Scene &scene, bool native = false);
   bool Draw(ID3D11Texture2D *image, const XrView &view, const Scene &scene,
             const BackgroundView &backgroundView = {});

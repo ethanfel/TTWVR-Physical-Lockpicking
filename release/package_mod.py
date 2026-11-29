@@ -83,7 +83,8 @@ def main():
             models = json.loads((assets/'targets-source.json').read_text())['models']
             z.writestr((assets/'target-parts.tsv').relative_to(base).as_posix(), target_part_table(models))
             for k in sorted({0,*kinds}):
-                add(tmp/meshes/f'workspace-{k}.nif', meshes/f'workspace-{k}.nif')
+                for prefix in ('workspace', 'key-workspace'):
+                    add(tmp/meshes/f'{prefix}-{k}.nif', meshes/f'{prefix}-{k}.nif')
             for name in [*[f'kit-{h}-{t}' for h in (0,1) for t in (0,1)],*[f'world-lock-{k}' for k in sorted(kinds)]]:
                 path = meshes/(name+'.nif')
                 z.writestr(path.as_posix(),patch_hardware(base/path, materials))

@@ -176,7 +176,7 @@ Mesh mesh(const Scene &s, HandMesh (&hands)[2], const Props *props,
     m.object = 1;
     if (!padlock && !safe)
       m.prop((*props)[Frame], {}, 0, LockMeshSize::Round);
-    m.object = 2;
+    m.object = cylinderBatch;
     m.prop((*props)[Cylinder], turnWithCylinder({}, s.cylinder), padlock ? 8 : safe ? 9 : 6,
            padlock ? LockMeshSize::Padlock : LockMeshSize::RoundPlug);
     m.prop(plugSkirts[padlock ? 1 : 0],turnWithCylinder({},s.cylinder),padlock ? 8 : safe ? 9 : 6);
@@ -624,8 +624,8 @@ void Renderer::EnsureTarget(unsigned k) {
     }
   }
 }
-bool Renderer::InitNative() {
-  if (!LoadHands()) return false;
+bool Renderer::InitNative(bool includeHands) {
+  if (includeHands && !LoadHands()) return false;
   propsReady = LoadProps();
   return propsReady;
 }

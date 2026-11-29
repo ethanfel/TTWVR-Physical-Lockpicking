@@ -12,6 +12,7 @@ void InitWorldLocks(void *scripts, void *arrays, void *commands);
 int HoverLockLevel(unsigned refId);
 bool HasPhysicalKeyTarget();
 int PhysicalKeyHand();
+const char *PhysicalKeyPhase();
 bool PullPhysicalKey(int hand, bool grip);
 void TickPhysicalKey(GameState &);
 void TickVisibleLocks(uintptr_t closeupTarget);
