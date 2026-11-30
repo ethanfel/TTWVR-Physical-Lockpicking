@@ -10,16 +10,17 @@ struct HostLayout {
   struct Backend { unsigned table, poll, pollBody, pulse, pulseBody; };
   struct Call { unsigned site, target; };
   struct Holsters { unsigned bones, hands, bindings, positions, enabled, ready, units, editors, anchorStride; };
-  struct WristInventory { unsigned gate, tab, selection; Call commit; };
+  struct WristInventory { unsigned gate, tab, selection; Call commit; uint8_t acceptOffset = 0x36; };
 
   const char *version;
   Holsters holsters;
   Backend openVR, openXR;
-  unsigned dispatch;
+  unsigned dispatch; // Zero selects controller-table chaining on hosts without an aligned dispatch site.
   Call endFrame, center, restoreHand, sleeve;
   unsigned lootSites[3], lootPreference;
   Call autoWrist, hover;
   WristInventory inventory;
+  unsigned pulseSlot = 28;
 };
 
 inline constexpr HostLayout host116{
@@ -49,7 +50,20 @@ inline constexpr HostLayout host118{
     {0x13352b, 0x1336f0, 0x14788a}, 0xc9af, {0x10bcd6, 0x2892}, {0x143e0e, 0x129740},
     {0x149eda, 0x1456de4, 0x1456e20, {0x14c90d, 0x1471e0}}};
 
+inline constexpr HostLayout host119{
+    "1.1.9",
+    {0x137f4ec, 0x18bc140, 0x12d0e88, 0x18bd0a8, 0x18bd128, 0x138053c, 0x13840e8, 0x12d1000, 32},
+    {0xd82d98, 0x3f44, 0x81e410, 0x27930, 0x81bc20},
+    {0xd82bd0, 0x2888a, 0x8482e0, 0x4615, 0x832820}, 0,
+    {0x82f832, 0x26d87}, {0x23ced6, 0x239ea0}, {0x22c3b5, 0x208f50}, {0x218b35, 0x229710},
+    {0x1346fb, 0x1348c0, 0x148a9a}, 0xcab3, {0x10ce96, 0x28bf}, {0x144ffe, 0x12a900},
+    {0x14b102, 0x14e3f74, 0x14e3fb0, {0x14dba0, 0x1483e0}, 0x39}, 47};
+
 inline const HostLayout *identifyHost(std::string_view sha256) {
+  if (sha256 == "1cffc5d2387d9745cfb5fd52512071bb5b58533e39be7d79ca3a5813d876624d" ||
+      sha256 == "312423a1d4c8cef7ad0255b1b8d7ba0a4e66096813097dc3885d1e35e503413c" ||
+      sha256 == "3e9b583ac65dfbfe17b1d01ab4275ac2c79ca0fdcdeeb3b7ab467c9bd8784554" ||
+      sha256 == "b5340e6c569d4105ea5af8bdb17b4581f0f7dafc0c53dccd5ad91175f0b7027b") return &host119;
   if (sha256 == "34a4e692927e331e317be993e5a73c17695634a5442e7f85bd9b3ce547c7ff0d" ||
       sha256 == "ec59aa4b8eb143dad7b0950415aa6b94020d66034749141aafc65cd56d370b39" ||
       sha256 == "ec33def19bafa1ef753a2a33c2509af9948dfa58952cd79ab81c9cb209c8a40c" ||

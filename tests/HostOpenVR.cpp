@@ -86,12 +86,12 @@ void ProcessHostInput(void *backend,HostPulse pulse,HostFrame &frame,bool valid,
 }
 int wmain(int argc,wchar_t **argv) {
   using namespace locks;
-  if ((argc != 3 && argc != 4) || (wcscmp(argv[1],L"116") && wcscmp(argv[1],L"117") && wcscmp(argv[1],L"118"))) return 2;
+  if ((argc != 3 && argc != 4) || (wcscmp(argv[1],L"116") && wcscmp(argv[1],L"117") && wcscmp(argv[1],L"118") && wcscmp(argv[1],L"119"))) return 2;
   const bool direct = argc == 4 && wcscmp(argv[3], L"direct") == 0;
   const bool wrapped = argc == 4 && wcscmp(argv[3], L"wrapped") == 0;
   const bool mixed = argc == 4 && wcscmp(argv[3], L"mixed") == 0;
   if (argc == 4 && !direct && !wrapped && !mixed) return 2;
-  const auto &build = !wcscmp(argv[1],L"118") ? host118 : !wcscmp(argv[1],L"117") ? host117 : host116;
+  const auto &build = !wcscmp(argv[1],L"119") ? host119 : !wcscmp(argv[1],L"118") ? host118 : !wcscmp(argv[1],L"117") ? host117 : host116;
   HMODULE host=LoadLibraryW(argv[2]);
   if (!host) { std::printf("LoadLibrary failed %lu\n",GetLastError()); return 3; }
   void *systemTable[40]{}, *compositorTable[3]{};
@@ -115,23 +115,24 @@ int wmain(int argc,wchar_t **argv) {
   const auto *gate = reinterpret_cast<const unsigned char *>(base + build.inventory.gate);
   uintptr_t tab;
   std::memcpy(&tab, gate + 6, sizeof(tab));
-  assert(std::memcmp(gate, "\x85\xf6\x74\x32\x83\x3d", 6) == 0 && tab == base + build.inventory.tab);
-  assert(std::memcmp(gate + 10, "\x03\x7c\x29", 3) == 0);
+  assert(std::memcmp(gate, "\x85\xf6\x74", 3) == 0 && gate[3]+4 == build.inventory.acceptOffset);
+  assert(std::memcmp(gate+4, "\x83\x3d", 2) == 0 && tab == base + build.inventory.tab);
+  assert(std::memcmp(gate + 10, "\x03\x7c", 2) == 0 && gate[12]+13 == build.inventory.acceptOffset);
   auto **table=reinterpret_cast<void **>(base+build.openVR.table);
   backend[0]=table; backend[7]=&system; backend[8]=&compositor;
   auto **xrTable = reinterpret_cast<void **>(base + build.openXR.table);
   if (direct) {
     for (auto **methods : {table, xrTable}) {
       DWORD old = 0, ignored = 0;
-      assert(VirtualProtect(methods, 29*sizeof(void *), PAGE_READWRITE, &old));
-      for (unsigned slot : {6u, 28u}) {
+      assert(VirtualProtect(methods, (build.pulseSlot+1)*sizeof(void *), PAGE_READWRITE, &old));
+      for (unsigned slot : {6u, build.pulseSlot}) {
         auto *entry = static_cast<unsigned char *>(methods[slot]);
         assert(entry[0] == 0xe9);
         int32_t displacement;
         std::memcpy(&displacement, entry + 1, sizeof(displacement));
         methods[slot] = reinterpret_cast<void *>(reinterpret_cast<uintptr_t>(entry) + 5 + displacement);
       }
-      assert(VirtualProtect(methods, 29*sizeof(void *), old, &ignored));
+      assert(VirtualProtect(methods, (build.pulseSlot+1)*sizeof(void *), old, &ignored));
     }
   }
   if (wrapped || mixed) {
@@ -150,9 +151,9 @@ int wmain(int argc,wchar_t **argv) {
   auto *xrOriginal = xrTable[6];
   assert(InstallHostInput(base,build));
   assert(InstallHostInput(base,build));  // Retrying must not deliver a frame twice.
-  assert((xrTable[6] == xrOriginal) == (wrapped || mixed));
+  assert((xrTable[6] == xrOriginal) == (build.dispatch && (wrapped || mixed)));
   auto poll=reinterpret_cast<Poll>(table[6]);
-  if (wrapped || mixed) {
+  if (build.dispatch && (wrapped || mixed)) {
     if (wrapped) assert(table[6] == reinterpret_cast<void *>(forwardPoll<0>));
     auto *call = reinterpret_cast<unsigned char *>(base + build.dispatch + 3);
     assert(call[0] == 0xe8);

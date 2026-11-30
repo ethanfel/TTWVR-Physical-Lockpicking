@@ -78,6 +78,8 @@ bool InstallWristPinFavourite(uintptr_t base, const HostLayout::WristInventory &
   // The absolute tab operand is relocated by the Windows loader.
   unsigned char expected[]{0x85,0xf6,0x74,0x32,0x83,0x3d,0,0,0,0,0x03,0x7c,0x29};
   static_assert(sizeof(wristTab) == 4);
+  expected[3] = inventory.acceptOffset - 4;
+  expected[12] = inventory.acceptOffset - 13;
   std::memcpy(expected + 6, &wristTab, sizeof(wristTab));
   if (!Readable(reinterpret_cast<void *>(gate), sizeof(expected)) ||
       std::memcmp(reinterpret_cast<void *>(gate), expected, sizeof(expected)) != 0)
@@ -86,6 +88,7 @@ bool InstallWristPinFavourite(uintptr_t base, const HostLayout::WristInventory &
   // Preserve the host registers, pass its selected row (ESI), and branch to
   // the same two destinations. POPAD preserves the result of TEST AL,AL.
   unsigned char filter[]{0x60,0x56,0xe8,0,0,0,0,0x84,0xc0,0x61,0x75,0x2a,0x90};
+  filter[11] = inventory.acceptOffset - 12;
   const uint32_t delta = uint32_t(uintptr_t(allowWristRow) - (gate + 7));
   std::memcpy(filter + 3, &delta, sizeof(delta));
   DWORD old;

@@ -7,6 +7,14 @@
 namespace locks {
 namespace {
 using Poll = bool (__thiscall *)(void *, HostFrame *);
+// A controller addon may already own this slot on Windows. Only chain an
+// executable external handler, after verifying the host's haptics method.
+bool externalHandler(void *address, uintptr_t image) {
+  MEMORY_BASIC_INFORMATION info{};
+  if (!address || !VirtualQuery(address, &info, sizeof(info)) || info.State != MEM_COMMIT ||
+      reinterpret_cast<uintptr_t>(info.AllocationBase) == image || (info.Protect & PAGE_GUARD)) return false;
+  return (info.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
+}
 template<bool isOpenVR> struct Adapter {
   static inline Poll original = nullptr;
   static inline HostPulse pulse = nullptr;
@@ -15,21 +23,24 @@ template<bool isOpenVR> struct Adapter {
     if (frame) ProcessHostInput(self, pulse, *frame, valid, isOpenVR);
     return valid;
   }
-  static bool install(uintptr_t image, HostLayout::Backend entry) {
+  static inline bool installed = false;
+  static bool install(uintptr_t image, HostLayout::Backend entry, const HostLayout &build) {
     auto slots = reinterpret_cast<void **>(image + entry.table);
     const char *name = isOpenVR ? "OpenVR" : "OpenXR";
     void *expected = slots[6];
     if (expected == reinterpret_cast<void *>(poll)) return true;
     const uintptr_t pollRva = reinterpret_cast<uintptr_t>(expected) - image;
-    const uintptr_t pulseRva = reinterpret_cast<uintptr_t>(slots[28]) - image;
-    if ((pollRva != entry.poll && pollRva != entry.pollBody) ||
+    if (installed) return false; // A later wrapper may already forward to us.
+    const uintptr_t pulseRva = reinterpret_cast<uintptr_t>(slots[build.pulseSlot]) - image;
+    const bool chained = !build.dispatch && externalHandler(expected, image);
+    if ((!chained && pollRva != entry.poll && pollRva != entry.pollBody) ||
         (pulseRva != entry.pulse && pulseRva != entry.pulseBody)) {
       Log("host_input_unavailable backend=%s reason=method_layout poll_rva=%08x pulse_rva=%08x",
           name, unsigned(pollRva), unsigned(pulseRva));
       return false;
     }
     original = reinterpret_cast<Poll>(expected);
-    pulse = reinterpret_cast<HostPulse>(slots[28]);
+    pulse = reinterpret_cast<HostPulse>(slots[build.pulseSlot]);
     DWORD before;
     if (!VirtualProtect(slots + 6, sizeof(void *), PAGE_READWRITE, &before)) {
       Log("host_input_unavailable backend=%s reason=table_read_only win32=%lu", name, GetLastError());
@@ -40,7 +51,9 @@ template<bool isOpenVR> struct Adapter {
     VirtualProtect(slots + 6, sizeof(void *), before, &unused);
     if (previous != expected)
       Log("host_input_unavailable backend=%s reason=method_changed", name);
-    return previous == expected;
+    installed = previous == expected;
+    if (installed && chained) Log("host_input_chained backend=%s", name);
+    return installed;
   }
 };
 // Both TTWVR backends feed the same controller-frame dispatcher. A mod may
@@ -51,6 +64,7 @@ bool __fastcall pollDispatch(void *backend, void *, HostFrame *frame) {
   const bool valid = reinterpret_cast<Poll>(table[6])(backend, frame);
   const bool openVR = table == dispatchOpenVR.load();
   if (frame && (openVR || table == dispatchOpenXR.load())) {
+    // Only 1.1.6–1.1.8 use the shared dispatcher. All three use haptic slot 28.
     auto pulse = reinterpret_cast<HostPulse>(table[28]);
     ProcessHostInput(backend, pulse, *frame, valid, openVR);
   }
@@ -88,10 +102,10 @@ bool installDispatch(uintptr_t image, unsigned dispatch) {
 }
 }
 bool InstallHostInput(uintptr_t image, const HostLayout &build) {
-  const bool vr = Adapter<true>::install(image, build.openVR);
-  const bool xr = Adapter<false>::install(image, build.openXR);
+  const bool vr = Adapter<true>::install(image, build.openVR, build);
+  const bool xr = Adapter<false>::install(image, build.openXR, build);
   bool dispatch = false;
-  if (!vr || !xr) {
+  if (build.dispatch && (!vr || !xr)) {
     dispatchOpenVR = vr ? nullptr : reinterpret_cast<void **>(image + build.openVR.table);
     dispatchOpenXR = xr ? nullptr : reinterpret_cast<void **>(image + build.openXR.table);
     dispatch = installDispatch(image, build.dispatch);

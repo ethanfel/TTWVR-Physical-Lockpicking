@@ -2,11 +2,11 @@
 
 Pick a door, safe or ammo box with both hands in VR. Draw the bobby pin and screwdriver from one holster, bend the pin, then feel the lock resist as you twist the screwdriver.
 
-**[Download the ready-to-play 1.1.8-r7 ZIP](https://github.com/ethanfel/TTWVR-Physical-Lockpicking/releases/download/1.1.8-r7/TTWVR-Physical-Lockpicking-1.1.8-r7-Ready-to-Play.zip)**
+**[Download the ready-to-play 1.1.9-r1 ZIP](https://github.com/ethanfel/TTWVR-Physical-Lockpicking/releases/download/1.1.9-r1/TTWVR-Physical-Lockpicking-1.1.9-r1-Ready-to-Play.zip)**
 
 ## Install
 
-Start with **Tale of Two Realities (TTWVR) 1.1.8** already working with Tale of Two Wastelands. The release number after `-r` counts addon updates for that TTWVR version. This build also recognizes the previously supported 1.1.6 and 1.1.7 hosts.
+Start with **Tale of Two Realities (TTWVR) 1.1.9** already working with Tale of Two Wastelands. The release number after `-r` counts addon updates for that TTWVR version. This build also recognizes the previously supported 1.1.6, 1.1.7 and 1.1.8 hosts.
 
 1. Install the ZIP as a mod in **Mod Organizer 2** on Windows or **Fluorine** on Linux.
 2. Enable the mod and **TTWVRLockKit.esp** in your VR profile.
